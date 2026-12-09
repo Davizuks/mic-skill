@@ -15,9 +15,9 @@ Fale com o Claude Code em vez de digitar. O comando `/mic` grava o seu microfone
 ## Como funciona
 
 1. Você digita `/mic`.
-2. Toca um sinal e aparece a notificação "Gravando. Pode falar." A gravação começa na hora, antes de o Claude ser chamado.
-3. Você fala. Depois de 2,5 s de silêncio a gravação para sozinha.
-4. O áudio é transcrito localmente pelo [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+2. Toca um sinal e aparece um aviso "Gravando. Pode falar." A gravação começa na hora, antes de o Claude ser chamado.
+3. Você fala. Depois de 1,5 s de silêncio a gravação para sozinha e toca outro sinal.
+4. O áudio é transcrito localmente pelo [faster-whisper](https://github.com/SYSTRAN/faster-whisper), em segundo plano, enquanto você ainda fala. Quando o silêncio fecha, o texto já está pronto ou quase.
 5. O Claude repete em uma linha o que entendeu e segue com o pedido.
 
 Dá para completar a fala com texto: em `/mic o arquivo é src/auth/login.ts`, o que foi digitado vale como grafia exata de nomes e caminhos.
@@ -51,17 +51,23 @@ No primeiro `/mic` o Claude avisa e instala o motor de transcrição sozinho. É
 ### Requisitos
 
 - Claude Code.
-- `python3` com o módulo `venv` (no Debian e no Ubuntu: `sudo apt install python3-venv`).
-- Linux com PipeWire (`pw-record`) ou ALSA (`arecord`).
+- Python 3.9 ou mais novo, com o módulo `venv`.
+  - Debian e Ubuntu: `sudo apt install python3-venv`.
+  - Windows: instale pelo [python.org](https://www.python.org/downloads/) marcando "Add python.exe to PATH".
+- Linux: PipeWire (`pw-record`) ou ALSA (`arecord`).
+- Windows: [Git for Windows](https://git-scm.com/download/win). A skill roda pelo Git Bash; sem ele o Claude Code usa o PowerShell e avisa que a skill precisa do bash.
+- macOS e Windows: o terminal precisa de permissão para usar o microfone.
+  - macOS: Ajustes do Sistema > Privacidade e Segurança > Microfone. O sistema pergunta na primeira gravação; depois de permitir, reinicie o terminal.
+  - Windows: Configurações > Privacidade e segurança > Microfone > "Permitir que aplicativos da área de trabalho acessem o microfone".
 
 | Sistema | Situação |
 | --- | --- |
 | Linux com PipeWire | Testado (Ubuntu, Python 3.14) |
-| Linux só com ALSA | Implementado, pouco testado |
-| macOS | Implementado com `sounddevice`, **ainda não testado** |
-| Windows | Não suportado |
+| Linux só com ALSA | Testado em parte: a gravação sim, o fluxo completo não |
+| macOS | Implementado, **ainda não executado num Mac** |
+| Windows | Implementado, **ainda não executado no Windows** |
 
-Relatos de uso no macOS são bem-vindos nas issues.
+No macOS e no Windows a gravação usa o PortAudio (`sounddevice`). Esse gravador foi testado no Linux, mas avisos, sinal sonoro, detecção de idioma e instalação têm código próprio de cada sistema que ainda não rodou de verdade. Se algo falhar, abra uma issue com a saída de `mic.sh doctor`.
 
 ## Escolher o microfone
 
@@ -90,26 +96,32 @@ Peça ao `/mic-config` em linguagem natural ("usa o modelo turbo", "espera 4 seg
 | `device` | padrão do sistema | Microfone usado; escolha pelo número em `mic.sh devices` |
 | `model` | `small` | Modelo do Whisper: `tiny`, `base`, `small`, `medium`, `large-v3-turbo` |
 | `language` | `auto` | Código do idioma (`pt`, `en`…). `auto` segue o idioma do sistema; se ele for inglês, o Whisper detecta a cada gravação. `detect` sempre detecta |
-| `silence` | `2.5` | Segundos de silêncio que encerram a gravação |
+| `silence` | `1.5` | Segundos de silêncio que encerram a gravação. Mais tolera pausas para pensar; menos só ajuda com um modelo mais rápido (veja abaixo) |
 | `max` | `75` | Duração máxima de uma gravação, em segundos (até 90) |
 | `wait` | `10` | Segundos de espera pela primeira palavra |
 | `sound` | `on` | Sinal sonoro no início e no fim |
+| `notify` | `on` | Aviso na área de trabalho quando a gravação começa |
 | `prompt` | vazio | Palavras que o Whisper deve esperar, como nomes e jargão do projeto |
 
-Cada opção também aceita uma variável de ambiente, que vence o arquivo de configuração: `MIC_MODEL`, `MIC_LANG`, `MIC_SILENCE`, `MIC_MAX`, `MIC_WAIT`, `MIC_SOUND`, `MIC_PROMPT`.
+Cada opção também aceita uma variável de ambiente, que vence o arquivo de configuração: `MIC_MODEL`, `MIC_LANG`, `MIC_SILENCE`, `MIC_MAX`, `MIC_WAIT`, `MIC_SOUND`, `MIC_NOTIFY`, `MIC_PROMPT`.
 
 Para um arranjo de áudio fora do comum, `MIC_CAPTURE_CMD` substitui o gravador por qualquer comando que escreva áudio PCM de 16 kHz, mono, 16 bits, na saída padrão.
 
-### Qual modelo usar
+### Velocidade e modelo
 
-Medido em um notebook com processador Intel i7 de quatro núcleos, sem placa de vídeo dedicada:
+O que você espera depois de parar de falar é o maior entre dois tempos: o silêncio configurado e a transcrição do último trecho, que começa 0,3 s depois da última palavra. Trechos anteriores já foram transcritos enquanto você falava, então uma fala de um minuto espera o mesmo que uma de cinco segundos.
 
-| Modelo | Tamanho | 10 s de fala | 60 s de fala |
-| --- | --- | --- | --- |
-| `small` | 460 MB | 1,5 s | 3,9 s |
-| `large-v3-turbo` | 1,6 GB | 6,6 s | 12 s |
+Medido em um notebook com processador Intel i7 de quatro núcleos, sem placa de vídeo dedicada, com uma fala de 5 s:
 
-O `small` erra mais em nomes próprios e termos técnicos; como o Claude lê a transcrição com o contexto da conversa, costuma bastar. Depois de trocar o modelo, rode `mic.sh setup` para baixá-lo.
+| Modelo | Tamanho | Transcrição do trecho | Espera depois de falar | Qualidade em português |
+| --- | --- | --- | --- | --- |
+| `base` | 140 MB | 0,5 s | 0,9 s com `silence 1` | Erra palavras comuns |
+| `small` (padrão) | 460 MB | 1,4 s | 1,7 s | Boa; erra nomes próprios e termos técnicos |
+| `large-v3-turbo` | 1,6 GB | 5,4 s | 8,5 s | A melhor |
+
+Com o `small`, baixar `silence` para menos de 1,5 não adianta: o limite passa a ser a transcrição. Para respostas mais rápidas, use `base` com `silence 1` e aceite mais erros. O `large-v3-turbo` só compensa em máquina mais forte. Como o Claude lê a transcrição com o contexto da conversa, os erros do `small` costumam não atrapalhar.
+
+Depois de trocar o modelo, rode `mic.sh setup` para baixá-lo. O arquivo `mic.log` registra o tempo de cada etapa da última gravação.
 
 ## Privacidade
 
@@ -122,7 +134,7 @@ O `small` erra mais em nomes próprios e termos técnicos; como o Claude lê a t
 
 - Uma gravação tem no máximo 75 s por padrão e 90 s no limite. O Claude Code encerra em 2 minutos os comandos que uma skill executa ao ser chamada, e esse tempo precisa cobrir a gravação e a transcrição.
 - A gravação para por silêncio; não há tecla para encerrar. Quem faz pausas longas para pensar pode aumentar `silence`.
-- Enquanto grava, o terminal não mostra nada: os avisos são o sinal sonoro e a notificação do sistema.
+- Enquanto grava, o terminal não mostra nada: os avisos são o sinal sonoro e um aviso do sistema, um por gravação, que some sozinho.
 
 ## E o `/voice` do Claude Code?
 
@@ -134,7 +146,9 @@ O Claude Code tem [ditado por voz embutido](https://code.claude.com/docs/en/voic
 ~/.claude/skills/mic/mic.sh doctor
 ```
 
-Mostra o sistema, o microfone em uso, o nível medido em dois segundos e se o modelo está instalado. O registro da última execução fica em `~/.local/share/mic-skill/mic.log`.
+Mostra o sistema, o microfone em uso, o nível medido em dois segundos e se o modelo está instalado. O registro da última execução, com o tempo de cada etapa, fica em `~/.local/share/mic-skill/mic.log`.
+
+No Windows, rode os comandos desta página no Git Bash.
 
 ## Desinstalar
 
@@ -145,7 +159,7 @@ rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-small
 
 ## English summary
 
-`/mic` is a Claude Code skill that records your microphone until you stop talking, transcribes the speech locally with faster-whisper, and gives the text to Claude as your prompt. `/mic-config` picks the microphone and adjusts the model, language and timings. Install with `npx skills add Davizuks/mic-skill -g`; the first `/mic` sets up the engine (about 900 MB, once). Tested on Linux with PipeWire; the macOS path is implemented but untested.
+`/mic` is a Claude Code skill that records your microphone until you stop talking, transcribes the speech locally with faster-whisper, and gives the text to Claude as your prompt. `/mic-config` picks the microphone and adjusts the model, language and timings. Install with `npx skills add Davizuks/mic-skill -g`; the first `/mic` sets up the engine (about 900 MB, once). Tested on Linux with PipeWire. macOS and Windows (through Git Bash) are implemented but have not been run on those systems yet.
 
 ## Licença
 
