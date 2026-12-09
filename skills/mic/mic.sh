@@ -40,5 +40,10 @@ if [ ! -x "$python" ]; then
   exit 0
 fi
 
-"$python" "$here/mic.py" "$@" || echo "[mic:error] the recorder stopped unexpectedly; see $data/mic.log"
+# Run as a child so a crash can still be reported with a tag, and pass a
+# cancellation on so the microphone is released at once.
+"$python" "$here/mic.py" "$@" &
+recorder=$!
+trap 'kill "$recorder" 2>/dev/null' TERM INT HUP
+wait "$recorder" || echo "[mic:error] the recorder stopped unexpectedly; see $data/mic.log"
 exit 0

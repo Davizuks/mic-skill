@@ -11,6 +11,7 @@ import os
 import platform
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -45,12 +46,21 @@ def seconds(value):
     return number
 
 
+def recording_limit(value):
+    number = seconds(value)
+    # Claude Code stops a skill's inlined command at two minutes, and that window
+    # also has to fit the transcription.
+    if number > 90:
+        raise ValueError("use 90 seconds at most")
+    return number
+
+
 # name: (environment variable that overrides the config file, default, parser, meaning)
 OPTIONS = {
     "model": ("MIC_MODEL", "small", str, "Whisper model: tiny, base, small, medium, large-v3-turbo"),
     "language": ("MIC_LANG", "auto", str, "language code such as pt or en; auto follows the system locale; detect lets Whisper guess"),
     "silence": ("MIC_SILENCE", 2.5, seconds, "seconds of silence that end the recording"),
-    "max": ("MIC_MAX", 75.0, seconds, "longest recording, in seconds"),
+    "max": ("MIC_MAX", 75.0, recording_limit, "longest recording, in seconds (90 at most)"),
     "wait": ("MIC_WAIT", 10.0, seconds, "seconds to wait for the first word before giving up"),
     "sound": ("MIC_SOUND", True, switch, "chime when recording starts and stops: on or off"),
     "prompt": ("MIC_PROMPT", "", str, "words Whisper should expect, such as names and jargon"),
@@ -382,7 +392,10 @@ def listen(capture):
     options = VadOptions(min_silence_duration_ms=200, speech_pad_ms=0)
     silence, longest, patience = setting("silence"), setting("max"), setting("wait")
     spoke = False
-    while capture.alive():
+    parent = os.getppid()
+    # A cancelled /mic can kill the wrapper without signalling this process, which
+    # would otherwise keep the microphone open with nobody waiting for the result.
+    while capture.alive() and os.getppid() == parent:
         time.sleep(0.2)
         elapsed = capture.seconds()
         if get_speech_timestamps(capture.samples(last_seconds=silence), options):
@@ -560,6 +573,8 @@ def main():
     # prompt, so the descriptor itself is pointed at the log.
     log = open(LOG, "w")
     os.dup2(log.fileno(), 2)
+    for stop in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(stop, lambda *_: sys.exit(130))
     actions = {
         "rec": record,
         "retry": retry,
