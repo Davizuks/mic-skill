@@ -208,28 +208,53 @@ def notify(title, body=""):
         )
 
 
+CHIMES = {"start": (659.3, 880.0), "stop": (880.0, 659.3)}  # rising to open, falling to close
+
+
+def chime_file(kind):
+    """A two-note chime as a WAV file, written on first use.
+
+    The skill brings its own sounds: the ones a system ships differ in loudness by
+    a factor of five, and some systems ship none.
+    """
+    import math
+    import struct
+
+    path = os.path.join(DATA, f"chime-{kind}-1.wav")
+    if os.path.exists(path):
+        return path
+    rate, note, fade = 44100, 0.11, 0.012
+    frames = []
+    for pitch in CHIMES[kind]:
+        for index in range(int(rate * note)):
+            moment = index / rate
+            # Fading in and out keeps each note from starting and ending with a click.
+            level = min(1.0, moment / fade, (note - moment) / fade)
+            frames.append(int(32767 * 0.45 * level * math.sin(2 * math.pi * pitch * moment)))
+    with wave.open(path, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(struct.pack(f"<{len(frames)}h", *frames))
+    return path
+
+
 def chime(kind):
     if not setting("sound"):
         return
-    if platform.system() == "Darwin":
-        name = "Pop" if kind == "start" else "Tink"
-        run_quietly(["afplay", f"/System/Library/Sounds/{name}.aiff"])
-        return
-    if platform.system() == "Windows":
-        try:
+    try:
+        path = chime_file(kind)
+        if platform.system() == "Windows":
             import winsound
 
-            winsound.Beep(880 if kind == "start" else 440, 150)
-        except Exception:
-            pass
+            winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+            return
+    except Exception:
         return
-    name = "message-new-instant" if kind == "start" else "complete"
-    path = f"/usr/share/sounds/freedesktop/stereo/{name}.oga"
-    if not os.path.exists(path):
-        return
-    for player in ("pw-play", "paplay"):
+    players = ("afplay",) if platform.system() == "Darwin" else ("pw-play", "paplay", "aplay")
+    for player in players:
         if shutil.which(player):
-            run_quietly([player, path])
+            run_quietly([player, path] if player != "aplay" else [player, "-q", path])
             return
 
 
