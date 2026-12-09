@@ -1,6 +1,6 @@
 ---
 name: mic-config
-description: Choose which microphone /mic records from, test it, and adjust its settings (Whisper model, language, silence timeout, chime, notification). Use when the user types /mic-config or asks to list, change or test the microphone or settings that /mic uses.
+description: Choose which microphone /mic records from, test it, and adjust its settings (Whisper model, language, silence timeout, chime, notification, conversation mode). Use when the user types /mic-config or asks to list, change or test the microphone or settings that /mic uses.
 argument-hint: "[what to change, such as 'use the webcam microphone']"
 allowed-tools: Bash("${CLAUDE_SKILL_DIR}/../mic/mic.sh" *)
 ---
@@ -40,6 +40,12 @@ When the request is empty, run `devices` and `config`, summarise what is in use 
 ## Choosing a model
 
 `small` is the default: about 460 MB, and on a four-core laptop processor it transcribes a stretch of speech in about a second and a half. `large-v3-turbo` makes fewer mistakes, weighs about 1.6 GB and takes about four times as long, which the user feels as a wait of several seconds without a strong machine. `base` (about 140 MB) takes half a second and gets common words wrong more often. After `set model <name>`, run `setup` so the model is downloaded now and not during the next recording.
+
+## Conversation mode
+
+`set continuous on` makes `/mic` a conversation: after each answer the microphone reopens by itself, with a chime, and waits `reply_wait` seconds (30 by default, 120 at most) for the user to start talking. It ends when they stay silent that long, say they are done, or press Esc. `set continuous off` goes back to one message per `/mic`.
+
+When you turn it on, tell the user two things. The microphone will be listening to the room for up to `reply_wait` seconds after every answer, so a video or other people talking can end up as a message; a headset in a quiet room avoids that. And the next `/mic` starts in this mode, with nothing more to type.
 
 ## Speed
 
