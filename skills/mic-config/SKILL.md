@@ -1,0 +1,50 @@
+---
+name: mic-config
+description: Choose which microphone /mic records from, test it, and adjust its settings (Whisper model, language, silence timeout, chime). Use when the user types /mic-config or asks to list, change or test the microphone or settings that /mic uses.
+argument-hint: "[what to change, such as 'use the webcam microphone']"
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/../mic/mic.sh" *)
+---
+
+# Configure /mic
+
+The user wants to see or change how `/mic` records and transcribes. Their request, which may be empty: $ARGUMENTS
+
+Everything goes through one script that belongs to the `mic` skill, installed next to this one:
+
+```
+"${CLAUDE_SKILL_DIR}/../mic/mic.sh" <action>
+```
+
+If that file does not exist, the `mic` skill is not installed beside this one. Tell the user to install both skills from the same repository and stop.
+
+| Action | What it does |
+| --- | --- |
+| `devices` | Lists the microphones, numbered, marking the system default and the one in use |
+| `set device <number>` | Records from that microphone from now on |
+| `set device default` | Goes back to following the system default |
+| `config` | Shows every setting, its value and what it means |
+| `set <option> <value>` | Changes a setting; `set <option> default` restores it |
+| `doctor` | Records two seconds to measure the microphone level and checks the installation |
+| `setup` | Installs the engine and downloads the configured model; give it a 600000 ms timeout |
+
+If an action prints `[mic:setup-needed]`, the engine is not installed yet. Say that the one-time setup downloads about 900 MB, run `setup`, then repeat the action.
+
+## Choosing a microphone
+
+Run `devices`. If the request names one microphone on the list without ambiguity, select it. Otherwise show the numbered list and ask which one they want, with your question tool if you have one.
+
+After selecting, run `doctor` and report the level it measured. The two-second recording exists only to measure the peak level; it is not transcribed or kept. Tell the user that before you run it. A peak reported as silent means the microphone is muted or is not the one they are speaking into.
+
+When the request is empty, run `devices` and `config`, summarise what is in use in a few lines, and ask what they want to change.
+
+## Choosing a model
+
+`small` is the default: about 460 MB, and on a four-core laptop processor it transcribes ten seconds of speech in about a second and a half. `large-v3-turbo` makes fewer mistakes, weighs about 1.6 GB and takes about four times as long. `tiny` and `base` are faster and rougher. After `set model <name>`, run `setup` so the model is downloaded now and not during the next recording.
+
+## Language
+
+`auto` uses the language of the system locale unless that locale is English, in which case Whisper detects the language of each recording. A code such as `pt` or `en` forces that language, which is more reliable for short phrases. `detect` always lets Whisper guess.
+
+## Answering
+
+Finish with one or two lines saying what is in use now. Do not paste the raw output unless the user asked to see it.
