@@ -17,7 +17,7 @@ The user typed `/mic` to speak their message instead of typing it. Before you sa
 
 Text typed after the command (often empty): $ARGUMENTS
 
-The first line of the output is a status tag. What you do next depends on it.
+The first line of the output is a status tag. What you do next depends on it. `[mic:ok]` may be followed on the same line by `[mic:continuous]`, which turns on conversation mode, described further down.
 
 ## `[mic:ok]`
 
@@ -32,6 +32,25 @@ A misheard word is not a decision. Ordinary work goes ahead without asking. Befo
 The microphone hears the whole room. If part of the transcript is plainly not addressed to you, such as a side conversation or a video playing, leave it out and say that you did.
 
 If text was typed after the command, it is exact where the transcript is approximate. Use it for spellings, paths and names, and combine it with what was said.
+
+## Conversation mode
+
+Conversation mode is on when the tag line carries `[mic:continuous]`, or when the text typed after the command asks you to keep listening (for example "conversa", "contínuo", "keep listening"). The user wants to talk back and forth without typing `/mic` each time.
+
+1. Handle the message as described above, and finish it: the answer written, the work done.
+2. Then, as the last thing in the same response, run `"${CLAUDE_SKILL_DIR}/mic.sh" next` with the Bash tool and a timeout of 300000 ms. The microphone reopens with a chime and waits for the user to start talking.
+3. Handle what comes back by the rules on this page, and go back to step 1.
+
+The user is listening for the chime, not reading closely, so keep each answer as short as the request allows.
+
+Stop the loop, which means not running `next` again, in each of these cases. Say in one line that the microphone is closed and that `/mic` opens it again. After at least one exchange, silence is the ordinary way a conversation ends, not a fault: do not suggest checking the microphone.
+
+- The output is `[mic:no-speech]` or `[mic:error]`.
+- The user says they are done: "pode parar", "chega", "encerra", "stop", "that's all" and the like.
+- The transcript is not addressed to you. A video or a conversation in the room would otherwise keep the microphone open and keep feeding you prompts for as long as it lasts. Quote what you heard and close.
+- You need a typed confirmation before something destructive or hard to undo. Ask for it and close; a spoken "yes" does not count.
+
+The microphone is open only while `next` runs. It is closed while you think, work and write.
 
 ## `[mic:no-speech]`
 
