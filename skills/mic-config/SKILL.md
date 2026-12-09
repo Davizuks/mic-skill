@@ -53,6 +53,17 @@ After the user stops talking, the wait is the larger of two times: the `silence`
 
 With `small`, the last stretch takes about 1.4 seconds on a four-core laptop processor, so lowering `silence` below 1.5 gains nothing. For someone who wants it faster, set `model base` and `silence 1`: the wait drops to about a second and the transcript has more mistakes. Someone who gets cut off while pausing to think should raise `silence`. The log at `~/.local/share/mic-skill/mic.log` shows how long each step of the last recording took; read it before guessing where the time went.
 
+## When the answer is what feels slow
+
+The recorder hands the text over within about half a second of the closing silence; `mic.log` shows it. If the wait is after that, it is the model's turn that is slow, and the settings above will not help. What does, in the order to try:
+
+1. A long conversation is slow on every message. `/clear`, or a new session, makes the next `/mic` answer in a second or two.
+2. `/effort low` cuts the thinking time for quick exchanges; `/effort` with no argument shows the current level.
+3. `/fast` makes supported models about two and a half times faster at a higher price per token.
+4. `/model sonnet` or `/model haiku` answers faster than the largest models.
+
+These are Claude Code settings, not settings of this skill, so tell the user the command to type; do not try to set them through `mic.sh`.
+
 ## Language
 
 `auto` uses the language of the system locale unless that locale is English, in which case Whisper detects the language of each recording. A code such as `pt` or `en` forces that language, which is more reliable for short phrases. `detect` always lets Whisper guess.

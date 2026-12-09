@@ -14,8 +14,8 @@ Fale com o Claude Code em vez de digitar. O comando `/mic` grava o seu microfone
 ## Como funciona
 
 1. Você digita `/mic`.
-2. Toca um sinal e aparece um aviso "Gravando. Pode falar." A gravação começa na hora, antes de o Claude ser chamado.
-3. Você fala. Depois de 1,5 s de silêncio a gravação para sozinha e toca outro sinal.
+2. Toca um sinal de duas notas subindo e aparece um aviso "Gravando. Pode falar." A gravação começa na hora, antes de o Claude ser chamado.
+3. Você fala. Depois de 1,5 s de silêncio a gravação para sozinha e toca o sinal descendo.
 4. O áudio é transcrito localmente pelo [faster-whisper](https://github.com/SYSTRAN/faster-whisper), em segundo plano, enquanto você ainda fala. Quando o silêncio fecha, o texto já está pronto ou quase.
 5. O Claude repete em uma linha o que entendeu e segue com o pedido.
 
@@ -145,6 +145,17 @@ Medido em um notebook com processador Intel i7 de quatro núcleos, sem placa de 
 Com o `small`, baixar `silence` para menos de 1,5 não adianta: o limite passa a ser a transcrição. Para respostas mais rápidas, use `base` com `silence 1` e aceite mais erros. O `large-v3-turbo` só compensa em máquina mais forte. Como o Claude lê a transcrição com o contexto da conversa, os erros do `small` costumam não atrapalhar.
 
 Depois de trocar o modelo, rode `mic.sh setup` para baixá-lo. O arquivo `mic.log` registra o tempo de cada etapa da última gravação.
+
+### Quando a demora é a resposta do Claude
+
+A skill entrega o texto cerca de meio segundo depois do silêncio final. Se a espera vem depois disso, é o turno do modelo, e o que resolve são ajustes do próprio Claude Code:
+
+- **Conversa longa**: cada mensagem reenvia a conversa inteira. `/clear` ou uma sessão nova deixa o próximo `/mic` bem mais rápido.
+- **Esforço**: `/effort low` reduz o tempo de raciocínio em trocas rápidas.
+- **Modo rápido**: `/fast` deixa os modelos compatíveis até 2,5 vezes mais rápidos, com custo maior por token.
+- **Modelo**: `/model sonnet` responde mais rápido que os modelos maiores.
+
+Medido num projeto vazio, com uma pergunta de uma frase: 2,2 s de resposta com o Fable 5.2 no esforço padrão, 0,9 s com esforço baixo e 0,7 s com o Sonnet 5.5.
 
 ## Privacidade
 
