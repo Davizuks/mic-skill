@@ -17,7 +17,8 @@ Fale com o Claude Code em vez de digitar. O comando `/mic` grava o seu microfone
 2. Toca um sinal de duas notas subindo e aparece um aviso "Gravando. Pode falar." A gravação começa na hora, antes de o Claude ser chamado.
 3. Você fala. Depois de 1,5 s de silêncio a gravação para sozinha e toca o sinal descendo.
 4. O áudio é transcrito localmente pelo [faster-whisper](https://github.com/SYSTRAN/faster-whisper), em segundo plano, enquanto você ainda fala. Quando o silêncio fecha, o texto já está pronto ou quase.
-5. O Claude repete em uma linha o que entendeu e segue com o pedido.
+5. Assim que o texto fica pronto, um aviso na área de trabalho mostra o que foi ouvido ("Ouvi: …"), antes mesmo de o Claude responder.
+6. O Claude escreve em uma linha o que entendeu, antes de qualquer outra coisa, e segue com o pedido.
 
 Dá para completar a fala com texto: em `/mic o arquivo é src/auth/login.ts`, o que foi digitado vale como grafia exata de nomes e caminhos.
 
@@ -121,7 +122,7 @@ Peça ao `/mic-config` em linguagem natural ("usa o modelo turbo", "espera 4 seg
 | `max` | `75` | Duração máxima de uma gravação, em segundos (até 90) |
 | `wait` | `10` | Segundos de espera pela primeira palavra |
 | `sound` | `on` | Sinal sonoro no início e no fim |
-| `notify` | `on` | Aviso na área de trabalho quando a gravação começa |
+| `notify` | `on` | Avisos na área de trabalho: um quando a gravação começa e outro com o que foi ouvido, que substitui o primeiro |
 | `prompt` | vazio | Palavras que o Whisper deve esperar, como nomes e jargão do projeto |
 | `continuous` | `off` | Conversa contínua: o microfone reabre depois de cada resposta |
 | `reply_wait` | `30` | Na conversa contínua, segundos de espera pela sua próxima fala (até 120) |
@@ -169,7 +170,7 @@ Medido num projeto vazio, com uma pergunta de uma frase: 2,2 s de resposta com o
 
 - Uma gravação tem no máximo 75 s por padrão e 90 s no limite. O Claude Code encerra em 2 minutos os comandos que uma skill executa ao ser chamada, e esse tempo precisa cobrir a gravação e a transcrição.
 - A gravação para por silêncio; não há tecla para encerrar. Quem faz pausas longas para pensar pode aumentar `silence`.
-- Enquanto grava, o terminal não mostra nada: os avisos são o sinal sonoro e um aviso do sistema, um por gravação, que some sozinho.
+- Enquanto grava e transcreve, o terminal não mostra nada. O retorno vem pelo sinal sonoro e pelos avisos do sistema: "Gravando" no início e o texto ouvido no fim, um substituindo o outro, sem acumular na bandeja.
 
 ## E o `/voice` do Claude Code?
 
