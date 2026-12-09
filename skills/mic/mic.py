@@ -72,7 +72,7 @@ OPTIONS = {
     "max": ("MIC_MAX", 75.0, recording_limit, "longest recording, in seconds (90 at most)"),
     "wait": ("MIC_WAIT", 10.0, seconds, "seconds to wait for the first word before giving up"),
     "sound": ("MIC_SOUND", True, switch, "chime when recording starts and stops: on or off"),
-    "notify": ("MIC_NOTIFY", True, switch, "desktop notice when recording starts: on or off"),
+    "notify": ("MIC_NOTIFY", True, switch, "desktop notices, one when recording starts and one showing what was heard: on or off"),
     "prompt": ("MIC_PROMPT", "", str, "words Whisper should expect, such as names and jargon"),
     "continuous": ("MIC_CONTINUOUS", False, switch, "conversation mode, reopening the microphone after each answer: on or off"),
     "reply_wait": ("MIC_REPLY_WAIT", 30.0, reply_limit, "in conversation mode, seconds to wait for you to start talking after an answer (120 at most)"),
@@ -82,10 +82,14 @@ TEXTS = {
     "pt": {
         "listening": "Gravando. Pode falar.",
         "hint": "Paro depois de {s:g} s de silêncio.",
+        "heard": "Ouvi",
+        "nothing": "Não ouvi nada.",
     },
     "en": {
         "listening": "Listening. Go ahead.",
         "hint": "I stop after {s:g} s of silence.",
+        "heard": "Heard",
+        "nothing": "Heard nothing.",
     },
 }
 
@@ -181,7 +185,8 @@ def quote_applescript(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def notify(title, body=""):
+def notify(title, body="", stay=3):
+    """A desktop notice that replaces the previous one and leaves after `stay` seconds."""
     if not setting("notify"):
         return
     if platform.system() == "Darwin":
@@ -198,7 +203,7 @@ def notify(title, body=""):
             [
                 "notify-send",
                 "--app-name=mic",
-                "--expire-time=3000",
+                f"--expire-time={stay * 1000}",
                 # Shown and gone: it must not pile up in the notification list.
                 "--hint=int:transient:1",
                 "--hint=string:x-canonical-private-synchronous:mic-skill",
@@ -658,6 +663,10 @@ def load_wav():
     return numpy.frombuffer(data, dtype=numpy.int16).astype(numpy.float32) / 32768
 
 
+def shorten(words, limit):
+    return words if len(words) <= limit else words[: limit - 1].rstrip() + "…"
+
+
 def tagged(spoken):
     if not spoken:
         return "[mic:no-speech]"
@@ -688,6 +697,7 @@ def record(follow_up=False):
     mark("recording stopped")
     chime("stop")
     if not spoke:
+        notify(text("nothing"))
         return "[mic:no-speech]"
 
     # Kept until the transcript is out, so a crash or a timeout does not cost the take.
@@ -695,6 +705,9 @@ def record(follow_up=False):
     spoken = transcriber.finish(audio, pending)
     mark("text ready")
     os.remove(LAST_WAV)
+    # The chat shows nothing until the model answers, so this is how the speaker
+    # learns at once whether they were understood.
+    notify(text("heard"), shorten(spoken, 300), stay=7) if spoken else notify(text("nothing"))
     return tagged(spoken)
 
 
