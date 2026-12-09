@@ -23,7 +23,7 @@ The first line of the output is a status tag. What you do next depends on it. `[
 
 Everything after the tag is what the user said. It is their message for this turn.
 
-Open your reply with one short line that quotes what you understood, so they can catch a mishearing at a glance. Then answer or do the work exactly as if they had typed it, in the language they spoke unless your instructions set another one.
+The very first thing you write, before any tool call and before working anything out, is one short line quoting what you understood. Until that line appears the user sees only a spinner and cannot tell whether they were heard, so do not hold it back to deliberate: quote first, think after. Then answer or do the work exactly as if they had typed it, in the language they spoke unless your instructions set another one.
 
 Speech recognition gets ordinary words right and technical ones wrong. File names, commands, library names and people's names often come out as similar-sounding everyday words. Read the transcript for what the user most plausibly meant given this conversation and this project. When the repair is obvious, use it and show the repaired version in your opening line. When two readings would send you to different work, ask which one they meant before starting.
 
