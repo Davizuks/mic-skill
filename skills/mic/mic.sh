@@ -5,22 +5,44 @@
 # non-zero, so every outcome is reported as a [mic:...] tag on stdout instead.
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-data="${MIC_SKILL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/mic-skill}"
-python="$data/venv/bin/python"
+home="$HOME"
+venv_python="bin/python"
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    # Python on Windows takes the home folder from USERPROFILE, and Git Bash may
+    # have HOME somewhere else. Both sides must agree on where the data lives.
+    home="$(cygpath -u "${USERPROFILE:-$HOME}")"
+    venv_python="Scripts/python.exe"
+    ;;
+esac
+data="${MIC_SKILL_HOME:-${XDG_DATA_HOME:-$home/.local/share}/mic-skill}"
+python="$data/venv/$venv_python"
+
+find_python() {
+  local candidate
+  for candidate in python3 python "py -3"; do
+    # On Windows a `python3` that only opens the Microsoft Store can be on the
+    # PATH, so a candidate counts only if it really runs.
+    if $candidate -c 'import sys, venv; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
 
 setup() {
   set -e
-  if ! command -v python3 >/dev/null; then
-    echo "python3 was not found. Install Python 3.9 or newer and run setup again." >&2
-    exit 1
-  fi
   mkdir -p "$data"
   if [ ! -x "$python" ]; then
-    echo "Creating the Python environment in $data/venv"
-    if ! python3 -m venv "$data/venv"; then
-      echo "Could not create a virtual environment. On Debian and Ubuntu: sudo apt install python3-venv" >&2
+    local system_python
+    if ! system_python="$(find_python)"; then
+      echo "Python 3.9 or newer with the venv module was not found." >&2
+      echo "Debian and Ubuntu: sudo apt install python3-venv. Windows: install Python from python.org with 'Add python.exe to PATH' checked." >&2
       exit 1
     fi
+    echo "Creating the Python environment in $data/venv"
+    $system_python -m venv "$data/venv"
   fi
   echo "Installing faster-whisper (about 400 MB)"
   "$python" -m pip install --quiet --upgrade pip
