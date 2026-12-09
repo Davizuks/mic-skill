@@ -6,7 +6,6 @@ Fale com o Claude Code em vez de digitar. O comando `/mic` grava o seu microfone
 > /mic
   🔔 Gravando. Pode falar.
   "cria um teste para a função de login e roda a suíte"
-  🔔 Transcrevendo…
 
 ● Entendi: "cria um teste para a função de login e roda a suíte"
   …
