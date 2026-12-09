@@ -27,8 +27,10 @@ Dá para completar a fala com texto: em `/mic o arquivo é src/auth/login.ts`, o
 Com o [instalador de skills](https://skills.sh):
 
 ```bash
-npx skills add Davizuks/mic-skill
+npx skills add Davizuks/mic-skill -g
 ```
+
+O `-g` instala para o seu usuário, em `~/.claude/skills`, e as skills valem em qualquer projeto. Sem ele, a instalação fica só no projeto atual, em `.claude/skills`; nesse caso troque `~/.claude/skills` por `.claude/skills` nos comandos desta página.
 
 Ou manualmente:
 
@@ -89,7 +91,7 @@ Peça ao `/mic-config` em linguagem natural ("usa o modelo turbo", "espera 4 seg
 | `model` | `small` | Modelo do Whisper: `tiny`, `base`, `small`, `medium`, `large-v3-turbo` |
 | `language` | `auto` | Código do idioma (`pt`, `en`…). `auto` segue o idioma do sistema; se ele for inglês, o Whisper detecta a cada gravação. `detect` sempre detecta |
 | `silence` | `2.5` | Segundos de silêncio que encerram a gravação |
-| `max` | `75` | Duração máxima de uma gravação, em segundos |
+| `max` | `75` | Duração máxima de uma gravação, em segundos (até 90) |
 | `wait` | `10` | Segundos de espera pela primeira palavra |
 | `sound` | `on` | Sinal sonoro no início e no fim |
 | `prompt` | vazio | Palavras que o Whisper deve esperar, como nomes e jargão do projeto |
@@ -118,7 +120,7 @@ O `small` erra mais em nomes próprios e termos técnicos; como o Claude lê a t
 
 ## Limites
 
-- Uma gravação tem no máximo 75 s. O Claude Code encerra em 2 minutos os comandos que uma skill executa ao ser chamada, e esse tempo precisa cobrir a gravação e a transcrição.
+- Uma gravação tem no máximo 75 s por padrão e 90 s no limite. O Claude Code encerra em 2 minutos os comandos que uma skill executa ao ser chamada, e esse tempo precisa cobrir a gravação e a transcrição.
 - A gravação para por silêncio; não há tecla para encerrar. Quem faz pausas longas para pensar pode aumentar `silence`.
 - Enquanto grava, o terminal não mostra nada: os avisos são o sinal sonoro e a notificação do sistema.
 
@@ -143,7 +145,7 @@ rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-small
 
 ## English summary
 
-`/mic` is a Claude Code skill that records your microphone until you stop talking, transcribes the speech locally with faster-whisper, and gives the text to Claude as your prompt. `/mic-config` picks the microphone and adjusts the model, language and timings. Install with `npx skills add Davizuks/mic-skill`; the first `/mic` sets up the engine (about 900 MB, once). Tested on Linux with PipeWire; the macOS path is implemented but untested.
+`/mic` is a Claude Code skill that records your microphone until you stop talking, transcribes the speech locally with faster-whisper, and gives the text to Claude as your prompt. `/mic-config` picks the microphone and adjusts the model, language and timings. Install with `npx skills add Davizuks/mic-skill -g`; the first `/mic` sets up the engine (about 900 MB, once). Tested on Linux with PipeWire; the macOS path is implemented but untested.
 
 ## Licença
 
