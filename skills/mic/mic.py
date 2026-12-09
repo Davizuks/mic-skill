@@ -59,10 +59,11 @@ def recording_limit(value):
 OPTIONS = {
     "model": ("MIC_MODEL", "small", str, "Whisper model: tiny, base, small, medium, large-v3-turbo"),
     "language": ("MIC_LANG", "auto", str, "language code such as pt or en; auto follows the system locale; detect lets Whisper guess"),
-    "silence": ("MIC_SILENCE", 2.5, seconds, "seconds of silence that end the recording"),
+    "silence": ("MIC_SILENCE", 1.5, seconds, "seconds of silence that end the recording"),
     "max": ("MIC_MAX", 75.0, recording_limit, "longest recording, in seconds (90 at most)"),
     "wait": ("MIC_WAIT", 10.0, seconds, "seconds to wait for the first word before giving up"),
     "sound": ("MIC_SOUND", True, switch, "chime when recording starts and stops: on or off"),
+    "notify": ("MIC_NOTIFY", True, switch, "desktop notice when recording starts: on or off"),
     "prompt": ("MIC_PROMPT", "", str, "words Whisper should expect, such as names and jargon"),
 }
 
@@ -70,14 +71,10 @@ TEXTS = {
     "pt": {
         "listening": "Gravando. Pode falar.",
         "hint": "Paro depois de {s:g} s de silêncio.",
-        "transcribing": "Transcrevendo…",
-        "nothing": "Não ouvi nada.",
     },
     "en": {
         "listening": "Listening. Go ahead.",
         "hint": "I stop after {s:g} s of silence.",
-        "transcribing": "Transcribing…",
-        "nothing": "Heard nothing.",
     },
 }
 
@@ -111,14 +108,33 @@ def setting(name):
     return default
 
 
+def system_language():
+    """Two-letter code of the language the operating system is set to, or ''."""
+    system = platform.system()
+    try:
+        if system == "Windows":
+            import ctypes
+
+            # locale.getlocale() answers with names like Portuguese_Brazil here.
+            return (locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage()) or "")[:2].lower()
+        if system == "Darwin":
+            # Terminals on macOS often export an English LANG whatever the system language is.
+            answer = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True, text=True, timeout=3)
+            if answer.stdout.strip():
+                return answer.stdout.strip()[:2].lower()
+    except Exception:
+        pass
+    return (locale.getlocale()[0] or os.environ.get("LANG") or "")[:2].lower()
+
+
 def language():
-    """Language forced on Whisper, or None to let it detect."""
+    """Language to ask Whisper for, or None to let it detect."""
     chosen = setting("language").strip().lower()
     if chosen == "detect":
         return None
     if chosen != "auto":
         return chosen
-    code = (locale.getlocale()[0] or os.environ.get("LANG") or "")[:2].lower()
+    code = system_language()
     # An English or unset locale is the factory default on many machines whose
     # owners speak something else, so it is not evidence: detect instead.
     return code if code.isalpha() and code not in ("en", "c") else None
@@ -129,11 +145,25 @@ def text(key, **values):
     return table[key].format(**values)
 
 
-def run_quietly(command):
+def run_quietly(command, **options):
     try:
-        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
     except OSError:
         pass
+
+
+# Shown under PowerShell's own application id, the one id every Windows install
+# has registered for notifications. Title and body arrive through the environment
+# so no quoting of spoken or translated text is needed.
+WINDOWS_TOAST = r"""
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$lines = $xml.GetElementsByTagName('text')
+$lines.Item(0).AppendChild($xml.CreateTextNode($env:MIC_TOAST_TITLE)) | Out-Null
+$lines.Item(1).AppendChild($xml.CreateTextNode($env:MIC_TOAST_BODY)) | Out-Null
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+"""
 
 
 def quote_applescript(value):
@@ -141,16 +171,25 @@ def quote_applescript(value):
 
 
 def notify(title, body=""):
+    if not setting("notify"):
+        return
     if platform.system() == "Darwin":
         script = f"display notification {quote_applescript(body)} with title {quote_applescript(title)}"
         run_quietly(["osascript", "-e", script])
+    elif platform.system() == "Windows":
+        run_quietly(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_TOAST],
+            env=dict(os.environ, MIC_TOAST_TITLE=title, MIC_TOAST_BODY=body),
+            creationflags=0x08000000,  # CREATE_NO_WINDOW: no console flashing on screen
+        )
     elif shutil.which("notify-send"):
         run_quietly(
             [
                 "notify-send",
                 "--app-name=mic",
-                "--expire-time=4000",
-                # Same hint on every call, so each notice replaces the previous one.
+                "--expire-time=3000",
+                # Shown and gone: it must not pile up in the notification list.
+                "--hint=int:transient:1",
                 "--hint=string:x-canonical-private-synchronous:mic-skill",
                 title,
                 body,
@@ -164,6 +203,14 @@ def chime(kind):
     if platform.system() == "Darwin":
         name = "Pop" if kind == "start" else "Tink"
         run_quietly(["afplay", f"/System/Library/Sounds/{name}.aiff"])
+        return
+    if platform.system() == "Windows":
+        try:
+            import winsound
+
+            winsound.Beep(880 if kind == "start" else 440, 150)
+        except Exception:
+            pass
         return
     name = "message-new-instant" if kind == "start" else "complete"
     path = f"/usr/share/sounds/freedesktop/stereo/{name}.oga"
@@ -211,26 +258,57 @@ def alsa_sources():
     return sources
 
 
-def portaudio_sources():
-    try:
-        import sounddevice
-    except (ImportError, OSError):
-        return []
+def portaudio_inputs():
+    """(index, name, is the default) of each microphone PortAudio offers."""
+    import sounddevice
+
+    # Windows lists every device once per audio API; the default API is the one
+    # that converts sample rates, and keeping to it leaves each microphone once.
+    api = sounddevice.default.hostapi
     default = sounddevice.default.device[0]
     return [
-        {"id": device["name"], "label": device["name"], "default": index == default}
+        (index, device["name"], index == default)
         for index, device in enumerate(sounddevice.query_devices())
-        if device["max_input_channels"] > 0
+        if device["max_input_channels"] > 0 and device["hostapi"] == api
     ]
+
+
+def portaudio_sources():
+    try:
+        return [{"id": name, "label": name, "default": default} for _, name, default in portaudio_inputs()]
+    except (ImportError, OSError):
+        return []
+
+
+def to_whisper_rate(audio, rate):
+    """Speech-grade conversion to 16 kHz, for microphones that will not record at it."""
+    import numpy
+
+    if rate == RATE or not audio.size:
+        return audio
+    width = max(1, round(rate / RATE))
+    if width > 1:
+        # Averaging neighbours first, twice over, keeps sound above the new limit
+        # from folding down into the range where speech lives.
+        box = numpy.full(width, 1 / width, dtype=numpy.float32)
+        audio = numpy.convolve(audio, numpy.convolve(box, box), mode="same")
+    wanted = numpy.arange(0, audio.size, rate / RATE)
+    return numpy.interp(wanted, numpy.arange(audio.size), audio).astype(numpy.float32)
+
+
+def forced_backend():
+    wanted = os.environ.get("MIC_BACKEND", "").strip().lower()
+    return wanted if wanted in ("pw-record", "arecord", "sounddevice") else None
 
 
 def list_devices():
     """The recording backend this machine uses and the microphones it offers."""
-    if shutil.which("pw-record") and shutil.which("pw-dump"):
+    forced = forced_backend()
+    if forced in (None, "pw-record") and shutil.which("pw-record") and shutil.which("pw-dump"):
         sources = pipewire_sources()
         if sources:
             return "pw-record", sources
-    if shutil.which("arecord"):
+    if forced in (None, "arecord") and shutil.which("arecord"):
         return "arecord", alsa_sources()
     return "sounddevice", portaudio_sources()
 
@@ -244,9 +322,10 @@ def recorder_command(backend, device_id=None):
 
 
 class Capture:
-    """Microphone audio as 16 kHz mono signed 16-bit samples, accumulated in memory."""
+    """Microphone audio as mono signed 16-bit samples, accumulated in memory."""
 
     def __init__(self):
+        self.rate = RATE
         self._chunks = []
         self._lock = threading.Lock()
         self._process = None
@@ -281,8 +360,9 @@ class Capture:
         self.source = chosen.get("label")
 
     def _start_default(self):
+        forced = forced_backend()
         for backend in ("pw-record", "arecord"):
-            if shutil.which(backend) and self._start_command(recorder_command(backend)):
+            if forced in (None, backend) and shutil.which(backend) and self._start_command(recorder_command(backend)):
                 self.source = f"system default input ({backend})"
                 return
         self._start_portaudio(None)
@@ -314,23 +394,40 @@ class Capture:
             with self._lock:
                 self._chunks.append(data)
 
-    def _start_portaudio(self, device):
+    def _start_portaudio(self, name):
         try:
             import sounddevice
         except (ImportError, OSError) as problem:
             raise RuntimeError(
-                "found no way to record: install PipeWire (pw-record) or alsa-utils (arecord), "
-                "or set MIC_CAPTURE_CMD to a command that writes 16 kHz mono s16le audio to stdout"
+                "found no way to record: on Linux install PipeWire (pw-record) or alsa-utils (arecord); "
+                "elsewhere run `mic.sh setup` again; or set MIC_CAPTURE_CMD to a command that writes "
+                "16 kHz mono s16le audio to stdout"
             ) from problem
+
+        device = None
+        if name:
+            device = next(index for index, known, _ in portaudio_inputs() if known == name)
 
         def collect(data, frames, when, status):
             with self._lock:
                 self._chunks.append(bytes(data))
 
-        self._stream = sounddevice.RawInputStream(
-            device=device, samplerate=RATE, channels=1, dtype="int16", callback=collect
-        )
-        self._stream.start()
+        # Most systems convert to 16 kHz on request. Where the device refuses, record
+        # at its own rate and convert afterwards.
+        own_rate = int(sounddevice.query_devices(device, "input")["default_samplerate"])
+        failure = None
+        for rate in dict.fromkeys((RATE, own_rate)):
+            try:
+                stream = sounddevice.RawInputStream(
+                    device=device, samplerate=rate, channels=1, dtype="int16", callback=collect
+                )
+                stream.start()
+            except sounddevice.PortAudioError as problem:
+                failure = problem
+                continue
+            self._stream, self.rate = stream, rate
+            return
+        raise RuntimeError(f"could not open the microphone: {failure}")
 
     def stop(self):
         if self._process:
@@ -348,7 +445,7 @@ class Capture:
 
     def seconds(self):
         with self._lock:
-            return sum(len(chunk) for chunk in self._chunks) / 2 / RATE
+            return sum(len(chunk) for chunk in self._chunks) / 2 / self.rate
 
     def samples(self, last_seconds=None):
         import numpy
@@ -358,8 +455,9 @@ class Capture:
             self._chunks = [data]
         data = data[: len(data) - len(data) % 2]
         if last_seconds is not None:
-            data = data[-int(last_seconds * RATE) * 2 :]
-        return numpy.frombuffer(data, dtype=numpy.int16).astype(numpy.float32) / 32768
+            data = data[-int(last_seconds * self.rate) * 2 :]
+        audio = numpy.frombuffer(data, dtype=numpy.int16).astype(numpy.float32) / 32768
+        return to_whisper_rate(audio, self.rate)
 
 
 def load_model(offline_first=True):
@@ -375,9 +473,11 @@ def load_model(offline_first=True):
 
 
 def transcribe(model, audio):
+    wanted = language()
     segments, _ = model.transcribe(
         audio,
-        language=language(),
+        # A code Whisper does not know would abort the transcription; detecting is the better failure.
+        language=wanted if wanted in model.supported_languages else None,
         initial_prompt=setting("prompt") or None,
         vad_filter=True,
         condition_on_previous_text=False,
@@ -385,26 +485,123 @@ def transcribe(model, audio):
     return " ".join(segment.text.strip() for segment in segments).strip()
 
 
-def listen(capture):
-    """Block until the speaker has been quiet long enough. Returns whether anyone spoke."""
+def mark(event, since=[time.monotonic()]):
+    print(f"{time.monotonic() - since[0]:6.2f}s  {event}", file=sys.stderr, flush=True)
+
+
+PAUSE = 0.3  # seconds of quiet at which the words so far are worth transcribing
+STRETCH = 15  # seconds of audio after which the text so far is settled
+
+
+class Transcriber:
+    """Transcribes in the background while the recording goes on.
+
+    Waiting out the closing silence and only then transcribing makes the user pay
+    for both. Whisper also costs about the same for two seconds of audio as for
+    fifteen. So at each pause the whole stretch since the last settled point is
+    transcribed again, context included, and the newest text replaces the previous
+    one. When a stretch grows long its text is settled and a new stretch begins.
+    By the time the closing silence has run out, the text is usually ready.
+    """
+
+    def __init__(self):
+        self.heard = 0  # sample up to which the audio has been handed over
+        self._start = 0  # sample where the current stretch begins
+        self._settled = []
+        self._latest = ""
+        self._job = None
+        self._busy = True  # until the model is loaded
+        self._closing = False
+        self._error = None
+        self._turn = threading.Condition()
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def idle(self):
+        with self._turn:
+            return not self._busy and self._job is None
+
+    def hand_over(self, audio):
+        """Transcribe the current stretch as it stands; `audio` is the whole recording so far."""
+        stretch = audio[self._start :]
+        settle = stretch.size >= STRETCH * RATE
+        with self._turn:
+            self._job = (stretch, settle)
+            self._turn.notify_all()
+        self.heard = audio.size
+        if settle:
+            self._start = audio.size
+
+    def finish(self, audio, pending):
+        """The text of the whole recording. `pending` tells of speech not handed over yet."""
+        with self._turn:
+            self._turn.wait_for(lambda: self._error or (not self._busy and self._job is None))
+        if pending and not self._error:
+            self.hand_over(audio)
+            with self._turn:
+                self._turn.wait_for(lambda: self._error or (not self._busy and self._job is None))
+        if self._error:
+            raise self._error
+        return " ".join(part for part in (*self._settled, self._latest) if part).strip()
+
+    def _work(self):
+        try:
+            model = load_model()
+            mark("model loaded")
+            while True:
+                with self._turn:
+                    self._busy = False
+                    self._turn.notify_all()
+                    self._turn.wait_for(lambda: self._job is not None)
+                    (stretch, settle), self._job = self._job, None
+                    self._busy = True
+                began = time.monotonic()
+                words = transcribe(model, stretch)
+                mark(f"transcribed {stretch.size / RATE:.1f} s of audio in {time.monotonic() - began:.2f} s")
+                if settle:
+                    self._settled.append(words)
+                    self._latest = ""
+                else:
+                    self._latest = words
+        except Exception as problem:
+            with self._turn:
+                self._error = problem
+                self._turn.notify_all()
+
+
+def listen(capture, transcriber):
+    """Block until the speaker has been quiet long enough.
+
+    Returns the recording, whether anyone spoke, and whether there is speech the
+    transcriber has not been handed yet.
+    """
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
     options = VadOptions(min_silence_duration_ms=200, speech_pad_ms=0)
     silence, longest, patience = setting("silence"), setting("max"), setting("wait")
-    spoke = False
+    spoke = pending = False
     parent = os.getppid()
+    audio = capture.samples()
     # A cancelled /mic can kill the wrapper without signalling this process, which
     # would otherwise keep the microphone open with nobody waiting for the result.
     while capture.alive() and os.getppid() == parent:
-        time.sleep(0.2)
-        elapsed = capture.seconds()
-        if get_speech_timestamps(capture.samples(last_seconds=silence), options):
+        time.sleep(0.1)
+        audio = capture.samples()
+        recent = audio[-int(silence * RATE) :]
+        speech = get_speech_timestamps(recent, options)
+        if speech:
+            if not spoke:
+                mark("first words heard")
             spoke = True
-        elif spoke or elapsed >= patience:
+            last_word = audio.size - recent.size + speech[-1]["end"]
+            pending = pending or last_word > transcriber.heard
+            if pending and audio.size - last_word >= PAUSE * RATE and transcriber.idle():
+                transcriber.hand_over(audio)
+                pending = False
+        elif spoke or audio.size >= patience * RATE:
             break
-        if elapsed >= longest:
+        if audio.size >= longest * RATE:
             break
-    return spoke
+    return audio, spoke, pending
 
 
 def save_wav(audio):
@@ -432,32 +629,28 @@ def tagged(spoken):
 def record():
     capture = Capture()
     capture.start()
+    mark(f"recording from {capture.source}")
     chime("start")
     notify(text("listening"), text("hint", s=setting("silence")))
 
-    # Imported here, on one thread, before the loader starts: importing the package
-    # from two threads at once deadlocks on its module locks.
+    # Imported here, on one thread, before the transcriber starts: importing the
+    # package from two threads at once deadlocks on its module locks.
     import faster_whisper  # noqa: F401
 
-    loaded = {}
-    loader = threading.Thread(target=lambda: loaded.update(model=load_model()), daemon=True)
-    loader.start()
-
+    transcriber = Transcriber()
     try:
-        spoke = listen(capture)
+        audio, spoke, pending = listen(capture, transcriber)
     finally:
         capture.stop()
+    mark("recording stopped")
     chime("stop")
     if not spoke:
-        notify(text("nothing"))
         return "[mic:no-speech]"
 
-    audio = capture.samples()
     # Kept until the transcript is out, so a crash or a timeout does not cost the take.
     save_wav(audio)
-    notify(text("transcribing"))
-    loader.join()
-    spoken = transcribe(loaded.get("model") or load_model(), audio)
+    spoken = transcriber.finish(audio, pending)
+    mark("text ready")
     os.remove(LAST_WAV)
     return tagged(spoken)
 
@@ -529,6 +722,13 @@ def change(name, value):
     return f"{name}: {value}{note}"
 
 
+SILENT_HINT = {
+    "Linux": "the microphone is muted or is not the one in use",
+    "Darwin": "allow your terminal under System Settings > Privacy & Security > Microphone, then restart it",
+    "Windows": "turn on Settings > Privacy & security > Microphone > Let desktop apps access your microphone",
+}
+
+
 def doctor():
     import numpy
 
@@ -547,7 +747,7 @@ def doctor():
         capture.stop()
         audio = capture.samples()
         peak = float(numpy.abs(audio).max()) if audio.size else 0.0
-        verdict = "silent: the microphone is muted or not delivering sound" if peak < 0.002 else "ok"
+        verdict = "ok" if peak >= 0.002 else "silent: " + SILENT_HINT.get(platform.system(), SILENT_HINT["Linux"])
         lines.append(f"microphone: {capture.source}")
         lines.append(f"2 s level test: peak {peak:.3f} of 1.0 ({verdict})")
     except Exception as problem:
@@ -564,6 +764,8 @@ def doctor():
 
 def main():
     os.makedirs(DATA, exist_ok=True)
+    # Windows would otherwise encode the transcript in a legacy code page.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     action, arguments = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("rec", [])
     if action == "download":
         print(f"Speech model: {setting('model')}")
@@ -571,10 +773,11 @@ def main():
         return
     # The libraries write warnings to stderr and the caller may fold stderr into the
     # prompt, so the descriptor itself is pointed at the log.
-    log = open(LOG, "w")
+    log = open(LOG, "w", encoding="utf-8")
     os.dup2(log.fileno(), 2)
-    for stop in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        signal.signal(stop, lambda *_: sys.exit(130))
+    for name in ("SIGTERM", "SIGHUP", "SIGINT"):
+        if hasattr(signal, name):  # Windows has no SIGHUP
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(130))
     actions = {
         "rec": record,
         "retry": retry,
