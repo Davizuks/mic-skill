@@ -38,7 +38,9 @@ setup() {
     local system_python
     if ! system_python="$(find_python)"; then
       echo "Python 3.9 or newer with the venv module was not found." >&2
-      echo "Debian and Ubuntu: sudo apt install python3-venv. Windows: install Python from python.org with 'Add python.exe to PATH' checked." >&2
+      echo "Debian and Ubuntu: sudo apt install python3-venv." >&2
+      echo "macOS: xcode-select --install, or install Python from python.org." >&2
+      echo "Windows: install Python from python.org with 'Add python.exe to PATH' checked." >&2
       exit 1
     fi
     echo "Creating the Python environment in $data/venv"
