@@ -68,6 +68,28 @@ No primeiro `/mic` o Claude avisa e instala o motor de transcrição sozinho. É
 
 No macOS e no Windows a gravação usa o PortAudio (`sounddevice`). Esse gravador foi testado no Linux, mas avisos, sinal sonoro, detecção de idioma e instalação têm código próprio de cada sistema que ainda não rodou de verdade. Se algo falhar, abra uma issue com a saída de `mic.sh doctor`.
 
+## Conversa contínua
+
+Para falar e ouvir em sequência, sem digitar `/mic` a cada mensagem:
+
+```
+> /mic-config liga o modo contínuo
+```
+
+A partir daí, cada `/mic` vira uma conversa: você fala, o Claude responde, o sinal toca e o microfone reabre sozinho para a próxima fala. Ele fica fechado enquanto o Claude trabalha e responde.
+
+A conversa termina quando você:
+
+- fica em silêncio por 30 s depois de uma resposta (opção `reply_wait`);
+- diz que acabou ("pode parar", "chega");
+- aperta Esc.
+
+Ela também termina se o Claude ouvir algo que claramente não é com ele, para que um vídeo tocando não mantenha o microfone aberto, e quando ele precisa de uma confirmação por escrito.
+
+Para usar uma vez só, sem mudar a configuração: `/mic conversa`. Para desligar: `/mic-config desliga o modo contínuo`.
+
+Uma mensagem digitada no meio da conversa pode fazer o Claude Code voltar a pedir permissão para reabrir o microfone; se isso acontecer, digite `/mic` de novo.
+
 ## Escolher o microfone
 
 Por padrão a skill grava do microfone padrão do sistema. Para usar outro:
@@ -101,8 +123,10 @@ Peça ao `/mic-config` em linguagem natural ("usa o modelo turbo", "espera 4 seg
 | `sound` | `on` | Sinal sonoro no início e no fim |
 | `notify` | `on` | Aviso na área de trabalho quando a gravação começa |
 | `prompt` | vazio | Palavras que o Whisper deve esperar, como nomes e jargão do projeto |
+| `continuous` | `off` | Conversa contínua: o microfone reabre depois de cada resposta |
+| `reply_wait` | `30` | Na conversa contínua, segundos de espera pela sua próxima fala (até 120) |
 
-Cada opção também aceita uma variável de ambiente, que vence o arquivo de configuração: `MIC_MODEL`, `MIC_LANG`, `MIC_SILENCE`, `MIC_MAX`, `MIC_WAIT`, `MIC_SOUND`, `MIC_NOTIFY`, `MIC_PROMPT`.
+Cada opção também aceita uma variável de ambiente, que vence o arquivo de configuração: `MIC_MODEL`, `MIC_LANG`, `MIC_SILENCE`, `MIC_MAX`, `MIC_WAIT`, `MIC_SOUND`, `MIC_NOTIFY`, `MIC_PROMPT`, `MIC_CONTINUOUS`, `MIC_REPLY_WAIT`.
 
 Para um arranjo de áudio fora do comum, `MIC_CAPTURE_CMD` substitui o gravador por qualquer comando que escreva áudio PCM de 16 kHz, mono, 16 bits, na saída padrão.
 
@@ -127,6 +151,7 @@ Depois de trocar o modelo, rode `mic.sh setup` para baixá-lo. O arquivo `mic.lo
 - O áudio fica na memória e é transcrito na sua máquina. Nada é enviado a servidor algum; só o texto transcrito entra na conversa com o Claude, como qualquer mensagem digitada.
 - A gravação só vai para o disco (`~/.local/share/mic-skill/last.wav`) enquanto é transcrita, e é apagada em seguida. Se a transcrição falhar, ela fica lá para `mic.sh retry` e é apagada depois de transcrita.
 - A internet é usada uma vez, na instalação, para baixar os pacotes do PyPI e o modelo do Hugging Face.
+- Na conversa contínua o microfone reabre depois de cada resposta e escuta o ambiente por até 30 s (`reply_wait`) à espera da sua fala. Prefira um headset e um lugar sem outras vozes.
 - O microfone ouve o ambiente inteiro. O Claude é instruído a ignorar o que claramente não é com ele e a pedir confirmação por escrito antes de ações destrutivas, porque uma palavra mal transcrita não é uma decisão sua.
 
 ## Limites
