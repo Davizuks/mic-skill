@@ -55,6 +55,15 @@ def recording_limit(value):
     return number
 
 
+def reply_limit(value):
+    number = seconds(value)
+    # A follow-up recording runs under a five-minute limit that also has to fit
+    # the longest recording and its transcription.
+    if number > 120:
+        raise ValueError("use 120 seconds at most")
+    return number
+
+
 # name: (environment variable that overrides the config file, default, parser, meaning)
 OPTIONS = {
     "model": ("MIC_MODEL", "small", str, "Whisper model: tiny, base, small, medium, large-v3-turbo"),
@@ -65,6 +74,8 @@ OPTIONS = {
     "sound": ("MIC_SOUND", True, switch, "chime when recording starts and stops: on or off"),
     "notify": ("MIC_NOTIFY", True, switch, "desktop notice when recording starts: on or off"),
     "prompt": ("MIC_PROMPT", "", str, "words Whisper should expect, such as names and jargon"),
+    "continuous": ("MIC_CONTINUOUS", False, switch, "conversation mode, reopening the microphone after each answer: on or off"),
+    "reply_wait": ("MIC_REPLY_WAIT", 30.0, reply_limit, "in conversation mode, seconds to wait for you to start talking after an answer (120 at most)"),
 }
 
 TEXTS = {
@@ -568,8 +579,8 @@ class Transcriber:
                 self._turn.notify_all()
 
 
-def listen(capture, transcriber):
-    """Block until the speaker has been quiet long enough.
+def listen(capture, transcriber, patience):
+    """Block until the speaker has been quiet long enough, or `patience` seconds pass with no word.
 
     Returns the recording, whether anyone spoke, and whether there is speech the
     transcriber has not been handed yet.
@@ -577,7 +588,7 @@ def listen(capture, transcriber):
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
     options = VadOptions(min_silence_duration_ms=200, speech_pad_ms=0)
-    silence, longest, patience = setting("silence"), setting("max"), setting("wait")
+    silence, longest = setting("silence"), setting("max")
     spoke = pending = False
     parent = os.getppid()
     audio = capture.samples()
@@ -623,15 +634,22 @@ def load_wav():
 
 
 def tagged(spoken):
-    return f"[mic:ok]\n{spoken}" if spoken else "[mic:no-speech]"
+    if not spoken:
+        return "[mic:no-speech]"
+    # On the tag line, where no spoken words can imitate it.
+    mode = " [mic:continuous]" if setting("continuous") else ""
+    return f"[mic:ok]{mode}\n{spoken}"
 
 
-def record():
+def record(follow_up=False):
+    """One recording. A follow-up is the microphone reopening after an answer in conversation mode."""
     capture = Capture()
     capture.start()
     mark(f"recording from {capture.source}")
     chime("start")
-    notify(text("listening"), text("hint", s=setting("silence")))
+    if not follow_up:
+        # Once per conversation is enough; the chime marks every reopening.
+        notify(text("listening"), text("hint", s=setting("silence")))
 
     # Imported here, on one thread, before the transcriber starts: importing the
     # package from two threads at once deadlocks on its module locks.
@@ -639,7 +657,7 @@ def record():
 
     transcriber = Transcriber()
     try:
-        audio, spoke, pending = listen(capture, transcriber)
+        audio, spoke, pending = listen(capture, transcriber, setting("reply_wait" if follow_up else "wait"))
     finally:
         capture.stop()
     mark("recording stopped")
@@ -780,6 +798,7 @@ def main():
             signal.signal(getattr(signal, name), lambda *_: sys.exit(130))
     actions = {
         "rec": record,
+        "next": lambda: record(follow_up=True),
         "retry": retry,
         "doctor": doctor,
         "devices": devices,
@@ -787,7 +806,7 @@ def main():
         "set": lambda: change(*arguments) if len(arguments) == 2 else "error: usage is `mic.sh set <option> <value>`",
     }
     if action not in actions:
-        print(f"[mic:error] unknown action {action!r}; use rec, retry, doctor, devices, config, set or setup")
+        print(f"[mic:error] unknown action {action!r}; use rec, next, retry, doctor, devices, config, set or setup")
         return
     try:
         print(actions[action]())

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entry point of the /mic skill: mic.sh rec | retry | doctor | devices | config | set | setup
+# Entry point of the /mic skill: mic.sh rec | next | retry | doctor | devices | config | set | setup
 #
 # `rec` never fails: Claude Code aborts a skill whose inlined command exits
 # non-zero, so every outcome is reported as a [mic:...] tag on stdout instead.
